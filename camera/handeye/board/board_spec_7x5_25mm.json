@@ -1,0 +1,10 @@
+{
+  "squares": [
+    7,
+    5
+  ],
+  "square_mm": 25.0,
+  "marker_mm": 20.0,
+  "dict": "DICT_5X5_100",
+  "chessboard_corners": 24
+}

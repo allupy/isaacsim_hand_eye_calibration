@@ -1,3 +1,7 @@
+## FR3 实机标定
+
+[FR3 + RealSense 实机标定说明](camera/handeye/README.md)涵盖腕部相机和固定相机两种安装方式。部署时将本分支的 `camera/handeye` 目录放到现有 `franka_ros2` 工作区的 `camera/handeye` 位置。采样图像、实机外参和可选的 SAM 权重需在本地准备。
+
 # 在isaacsim 中完成手眼标定
 
 ## 1.放置 添加了摄像头的机械臂资产进入世界舞台

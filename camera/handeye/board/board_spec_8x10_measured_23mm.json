@@ -1,0 +1,11 @@
+{
+  "squares": [
+    8,
+    10
+  ],
+  "square_mm": 23.0,
+  "marker_mm": 18.2083,
+  "dict": "DICT_5X5_100",
+  "chessboard_corners": 63,
+  "note": "2026-11-30 用户用尺子实测方格边长为 23mm；marker 按 19*23/24 同比例缩放"
+}

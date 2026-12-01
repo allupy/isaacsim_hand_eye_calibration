@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>手眼标定 Desk</title>
+<style>
+  :root { --bg:#16181d; --card:#1f232b; --line:#2e3440; --txt:#e6e8ec;
+          --dim:#8b93a3; --accent:#f97316; --ok:#22c55e; --bad:#ef4444; --warn:#f59e0b; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--txt);
+         font-family:"Segoe UI",system-ui,sans-serif; min-height:100vh; }
+  header { display:flex; align-items:center; gap:14px; padding:14px 22px;
+           background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:17px; font-weight:600; }
+  header h1 span { color:var(--accent); }
+  .badge { display:flex; align-items:center; gap:7px; font-size:13px; color:var(--dim);
+           background:#181b21; border:1px solid var(--line); border-radius:20px; padding:4px 12px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--bad); }
+  .dot.on { background:var(--ok); box-shadow:0 0 6px var(--ok); }
+  main { display:grid; grid-template-columns:minmax(520px,1fr) 360px; gap:16px;
+         padding:16px 22px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px;
+          overflow:hidden; margin-bottom:16px; }
+  .card h2 { font-size:13px; font-weight:600; color:var(--dim); text-transform:uppercase;
+             letter-spacing:.06em; padding:10px 14px; border-bottom:1px solid var(--line);
+             display:flex; justify-content:space-between; align-items:center; }
+  .card h2 b { color:var(--accent); font-weight:600; }
+  .body { padding:12px 14px; }
+  .steps { counter-reset:step; }
+  .step { display:flex; gap:12px; padding:12px 14px; border-bottom:1px dashed #262b35; }
+  .step:last-child { border-bottom:none; }
+  .step .no { counter-increment:step; width:26px; height:26px; border-radius:50%;
+              background:#262b35; color:var(--accent); font-weight:700; font-size:13px;
+              display:flex; align-items:center; justify-content:center; flex:none; }
+  .step .cnt { flex:1; min-width:0; }
+  .step .ttl { font-size:14px; font-weight:600; margin-bottom:4px; }
+  .step .sub { font-size:12px; color:var(--dim); line-height:1.5; }
+  .kv { display:flex; justify-content:space-between; font-size:13px; padding:5px 0;
+        border-bottom:1px dashed #262b35; gap:10px; }
+  .kv:last-child { border-bottom:none; }
+  .kv .k { color:var(--dim); flex:none; }
+  .kv .v { font-family:ui-monospace,monospace; text-align:right; overflow:hidden;
+           text-overflow:ellipsis; white-space:nowrap; }
+  button { padding:9px 16px; border-radius:7px; border:1px solid var(--line);
+           background:#262b35; color:var(--txt); font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#111;
+                   font-weight:600; }
+  button.danger { background:#7f1d1d; border-color:var(--bad); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  .btnrow { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  video, img#live { width:100%; display:block; background:#000; cursor:crosshair; }
+  img#live { aspect-ratio:16/9; object-fit:contain; }
+  .log { font-family:ui-monospace,monospace; font-size:11.5px; line-height:1.55;
+         max-height:220px; overflow-y:auto; color:#aeb6c4; white-space:pre-wrap; }
+  .okv { color:var(--ok); } .badv { color:var(--bad); } .warnv { color:var(--warn); }
+  table.m { border-collapse:collapse; font-family:ui-monospace,monospace; font-size:12px; }
+  table.m td, table.m th { border:1px solid var(--line); padding:4px 10px; text-align:right; }
+  table.m th { color:var(--dim); font-weight:400; }
+  .jog { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .jog button { padding:8px 0; font-family:ui-monospace,monospace; font-size:12px; }
+  .points { font-family:ui-monospace,monospace; font-size:12px; }
+  .hint { font-size:12px; color:var(--warn); line-height:1.5; margin-top:8px; }
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+           background:#262b35; border:1px solid var(--accent); border-radius:8px;
+           padding:10px 18px; font-size:13px; display:none; z-index:9; max-width:80vw; }
+  label.toggle { display:flex; align-items:center; gap:8px; font-size:13px;
+                 color:var(--dim); margin-bottom:8px; }
+  @media (max-width:1100px){ main{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<header>
+  <h1>手眼标定 <span>Desk</span></h1>
+  <div class="badge" id="badge_mount" style="border-color:var(--accent);color:var(--accent)">—</div>
+  <div class="badge"><div class="dot" id="dot_cam"></div><span id="st_cam">相机连接中…</span></div>
+  <div class="badge"><div class="dot" id="dot_rb"></div><span id="st_rb">机器人桥…</span></div>
+  <div class="badge" id="badge_cal">未标定</div>
+  <div class="badge" id="badge_board">板 0 角点</div>
+  <div class="badge" id="badge_mode" style="border-color:var(--accent);color:var(--accent)">模式: 验证</div>
+</header>
+<main>
+  <div class="left">
+    <div class="card">
+      <h2>相机实时 <b id="detect_hint">检测中</b></h2>
+      <img id="live" src="/stream/color" alt="live">
+      <div class="body" style="padding:8px 14px">
+        <div class="kv"><span class="k">模式
+          <label style="margin-left:10px"><input type="radio" name="mode" value="verify" checked> 验证</label>
+          <label style="margin-left:8px"><input type="radio" name="mode" value="grasp"> 抓取</label>
+        </span>
+        <span class="v" id="vclick">点击画面: 验证坐标 / 分割物体</span></div>
+      </div>
+    </div>
+    <div class="card" id="grasp_card" style="display:none">
+      <h2>抓取目标确认 <b id="g_tag"></b></h2>
+      <img id="g_img" style="width:100%;display:block;background:#000">
+      <div class="body">
+        <div class="kv"><span class="k">物体尺寸(长×宽×高)</span><span class="v" id="g_size">—</span></div>
+        <div class="kv"><span class="k">抓取中心(基座)</span><span class="v" id="g_center">—</span></div>
+        <div class="kv"><span class="k">张爪宽度 / 下降深度</span><span class="v" id="g_grip">—</span></div>
+        <div class="kv"><span class="k">主轴朝向</span><span class="v" id="g_yaw">—</span></div>
+        <div class="kv"><span class="k">抓取精度评估</span><span class="v" id="g_note" style="white-space:normal;font-size:12px"></span></div>
+        <div class="btnrow">
+          <button id="g_ok" class="primary">确认抓取</button>
+          <button id="g_dry">演练(不动机器人)</button>
+          <button id="g_cancel">取消</button>
+        </div>
+        <div class="hint">确认前请核对: 夹爪已张开、标定板已取下、机械臂到物体路径无障碍。
+          执行序列: 悬停 10cm → 下降(速度10%, 容差5mm) → 闭合 40N → 抬升。</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>采集日志</h2>
+      <div class="body"><div class="log" id="clog">（等待操作）</div></div>
+    </div>
+  </div>
+  <div class="side">
+    <div class="card">
+      <h2>系统自检 <b id="h_time"></b></h2>
+      <div class="body">
+        <div class="btnrow" style="margin-top:0">
+          <button id="h_run">运行自检(只读)</button>
+          <button id="h_motion" class="primary">微动自检(机械臂动2cm)</button>
+        </div>
+        <div class="btnrow">
+          <button id="h_recover" class="danger">一键恢复(重启栈+桥)</button>
+        </div>
+        <div id="h_checks" style="margin-top:10px"></div>
+        <div id="h_hints" style="margin-top:8px"></div>
+        <div class="hint">自检逐层检查: 栈进程 → 桥/FK → 机器人模式 → <b>写路径</b> → 腕关节
+          → 相机 → SAM → 负载 → 标定质量。<b>写路径</b>用的是 desired−measured 判据,
+          <b>不动机械臂</b>也能发现"指令空转"。"微动自检"再做最后实证。<br>
+          若提示"硬件不执行命令", 点上方红色<b>一键恢复</b>: 杀掉旧栈/旧桥并重新启动
+          (机械臂保持当前位置), 日志会滚动显示进度。</div>
+      </div>
+    </div>
+    <div class="card steps">
+      <h2>标定流程</h2>
+      <div class="step"><div class="no"></div><div class="cnt">
+        <div class="ttl">板检测自检</div>
+        <div class="sub" id="step1_sub">检测中…</div>
+      </div></div>
+      <div class="step"><div class="no"></div><div class="cnt">
+        <div class="ttl">记录基准位姿</div>
+        <div class="sub" id="step2_sub">…</div>
+        <div class="btnrow">
+          <button id="btn_ref" class="primary">记录基准位姿</button>
+          <button id="btn_goref">回基准位姿</button>
+          <button id="btn_home" title="回到固定安全起始位姿(抬起、向前、远离桌面)">回 Home</button>
+        </div>
+        <div class="sub" id="ref_info" style="margin-top:6px"></div>
+      </div></div>
+      <div class="step"><div class="no"></div><div class="cnt">
+        <div class="ttl">自动采集 <b id="cap_prog"></b></div>
+        <div class="sub" id="step3_sub">…</div>
+        <div class="btnrow">
+          <button id="btn_cap" class="primary">开始自动采集</button>
+          <button id="btn_capstop" class="danger" disabled>停止</button>
+        </div>
+        <div class="sub">有效样本 <b id="n_samples">0</b> (≥12 可求解)</div>
+      </div></div>
+      <div class="step"><div class="no"></div><div class="cnt">
+        <div class="ttl">求解</div>
+        <div class="btnrow"><button id="btn_solve" class="primary">开始求解</button></div>
+        <div class="sub" id="solve_info"></div>
+      </div></div>
+      <div class="step"><div class="no"></div><div class="cnt">
+        <div class="ttl">验证</div>
+        <div class="sub" id="step5_sub">…</div>
+        <div class="points" id="points"></div>
+      </div></div>
+    </div>
+
+    <div class="card">
+      <h2>标定结果</h2>
+      <div class="body" id="result"><span class="sub" style="color:var(--dim);font-size:13px">
+        尚未求解</span></div>
+    </div>
+
+    <div class="card">
+      <h2 id="grip_title">夹爪遥控（装/取标定板）</h2>
+      <div class="body">
+        <div class="btnrow" style="margin-top:0">
+          <button id="g_open" class="primary">张开 (80mm)</button>
+          <button id="g_grasp">夹紧 (40N)</button>
+          <button id="g_home">归零</button>
+        </div>
+        <div class="sub" id="grip_hint" style="margin-top:8px"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>手动 jog（微调基准位姿用）</h2>
+      <div class="body">
+        <label class="toggle"><input type="checkbox" id="jog_en">
+          启用手动运动（每次 1 cm / 5°, 速度 0.15）</label>
+        <div class="jog">
+          <button data-jog='{"dx":-0.01}'>X−</button><button data-jog='{"dz":0.01}'>Z+</button><button data-jog='{"dx":0.01}'>X+</button>
+          <button data-jog='{"dy":-0.01}'>Y−</button><button data-jog='{"dz":-0.01}'>Z−</button><button data-jog='{"dy":0.01}'>Y+</button>
+          <button data-jog='{"droll":-0.087}'>Roll−</button><button data-jog='{"dyaw":0.087}'>Yaw+</button><button data-jog='{"droll":0.087}'>Roll+</button>
+          <button data-jog='{"dpitch":-0.087}'>Pitch−</button><button data-jog='{"dyaw":-0.087}'>Yaw−</button><button data-jog='{"dpitch":0.087}'>Pitch+</button>
+        </div>
+        <div class="hint">jog 走的是 MoveIt 规划(有碰撞检查), 但仍请保持现场无人无障碍物。</div>
+        <div class="btnrow"><button id="btn_snap">截图保存</button></div>
+      </div>
+    </div>
+  </div>
+</main>
+<div id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+function toast(msg, ms){ const t=$('toast'); t.textContent=msg; t.style.display='block';
+  clearTimeout(t._h); t._h = setTimeout(()=>t.style.display='none', ms || 3500); }
+async function api(path, body){
+  try {
+    const r = await fetch(path, {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(body || {})});
+    return await r.json();
+  } catch(e){ return {ok:false, msg:'网络错误: '+e}; }
+}
+
+// ---- 随相机安装方式变化的文案(服务端 /api/status 的 mount 决定) ----
+let S = {};
+const EIH = () => S.mount === 'eye_in_hand';
+const TEXT = {
+  eye_to_hand: {
+    step1: `板夹在夹爪上(刚性)后, 画面应显示绿色角点叠加。<br>
+      角点数 <b id="d_n">0</b>/<span class="d_tot">24</span>, 板距 <b id="d_d">—</b>
+      (建议 ~0.45 m: 板在画面里越大越准)`,
+    step2: `用 teleop.py / RViz / 下方 jog 把机械臂摆到「板正对相机」的基准位姿并静止,
+      然后记录。自动采集围绕基准进行, 范围见下一步。`,
+    step5: `点击左侧画面任意位置, 相机系点经 bTc 变换为基座坐标; 与现场对照
+      (也可让机器人指过去验证)。`,
+    gripTitle: '夹爪遥控（装/取标定板）',
+    gripHint: `装板流程：张开 → 把板子下方空白条放进指间 → 夹紧。
+      夹紧是力控闭合（接触即停，40N），不会压坏硬纸板。
+      夹爪没反应时先点「归零」。板子夹好后<b>轻掰不动</b>才算合格。`,
+    confirm: () => `机械臂将围绕基准位姿自动运动(${scopeText()}, 速度 15%)。\n\n`
+      + '请确认: ① 现场无人且无障碍物 ② 板/相机刚性固定 ③ 你手边有 Desk 急停。\n\n继续?'
+  },
+  eye_in_hand: {
+    step1: `标定板<b>平放固定在桌面</b>(硬衬板朝下、胶带压住、别翘边), 腕部相机朝下正对板。
+      画面应显示绿色角点叠加: 角点数 <b id="d_n">0</b>/<span class="d_tot">24</span>, 板距 <b id="d_d">—</b>
+      (D435I 定焦镜头: 建议 0.40~0.55 m, 更近会糊; <span class="d_tot">24</span> 个角点尽量全部检出)`,
+    step2: `用下方 jog 把腕部相机摆到「正对板中心」的基准位姿并静止: 画面上<b>黄十字(板中心)
+      对到蓝十字(画面中心)</b>, 然后记录。自动采集围绕基准进行, 范围见下一步。`,
+    step5: `机械臂<b>静止</b>时点击左侧画面任意位置: 相机系点经 gTc → TCP → 当前 FK 变为基座坐标。
+      换个位姿再点同一个物体, 基座坐标应当一致 —— 这是腕部相机标定好坏最直接的检验。`,
+    gripTitle: '夹爪遥控',
+    gripHint: `腕部相机标定时板子固定在桌面上, 用不到夹爪, 这里只是遥控。手指开合只影响
+      画面边缘的遮挡, 不影响板中心; 按你平时抓取时的开合状态去标定即可。`,
+    confirm: () => `机械臂将带着腕部相机围绕基准位姿自动运动(${scopeText()}, 速度 15%)。\n\n`
+      + '请确认: ① 现场无人, 且机械臂/手指/相机支架的运动范围内没有铝型材、线缆、工具\n'
+      + '② 标定板平放固定、相机支架锁紧 ③ 你手边有 Desk 急停。\n\n继续?'
+  }
+};
+const scopeText = () => (S.capture_scope && S.capture_scope.text) || '';
+let MOUNT_SHOWN = false;
+function applyMountText(){
+  const t = TEXT[S.mount] || TEXT.eye_to_hand;
+  $('badge_mount').textContent = S.mount_label || S.mount;
+  $('step1_sub').innerHTML = t.step1;
+  $('step2_sub').innerHTML = t.step2;
+  $('step5_sub').innerHTML = t.step5;
+  $('grip_title').textContent = t.gripTitle;
+  $('grip_hint').innerHTML = t.gripHint;
+}
+
+async function poll(){
+  try {
+    S = await (await fetch('/api/status')).json();
+    if (S.mount && !MOUNT_SHOWN) { MOUNT_SHOWN = true; applyMountText(); }
+    const cam = S.camera, rb = S.bridge, det = S.detection || {};
+    $('dot_cam').className = 'dot' + (cam.ok?' on':'');
+    $('st_cam').textContent = cam.ok ? '相机在线' : (cam.error || '等待相机…');
+    $('dot_rb').className = 'dot' + (rb.ok?' on':'');
+    $('st_rb').textContent = rb.ok ? '机器人桥在线' : (rb.error || '桥离线');
+    $('badge_cal').textContent = S.calibrated ? '已标定 ✔' : '未标定';
+    $('badge_cal').style.color = S.calibrated ? 'var(--ok)' : 'var(--dim)';
+    $('badge_board').textContent = `板 ${det.n || 0} 角点` + (det.board_dist_m?` · ${det.board_dist_m.toFixed(2)}m`:'');
+    if ($('d_n')) {
+      $('d_n').textContent = det.n || 0;
+      $('d_d').textContent = det.board_dist_m? det.board_dist_m.toFixed(2)+' m' : '—';
+    }
+    document.querySelectorAll('.d_tot').forEach(e => { e.textContent = det.total || 24; });
+    $('detect_hint').textContent = det.n >= (det.min || 12) ? '检测良好' : (det.n? '部分可见' : '未检测到板');
+    $('n_samples').textContent = S.samples;
+    $('cap_prog').textContent = S.capturing ? '进行中…' : '';
+    if (S.capture_scope)
+      $('step3_sub').innerHTML = `${S.capture_scope.n} 个位姿 × 6 帧角点平均; 失败位姿自动跳过。<br>`
+        + `运动范围(相对基准位姿): ${S.capture_scope.text}`;
+    $('btn_cap').disabled = S.capturing || !S.reference;
+    $('btn_capstop').disabled = !S.capturing;
+    $('btn_solve').disabled = S.capturing || S.samples < 6;
+    $('btn_ref').disabled = S.capturing;
+    $('btn_goref').disabled = S.capturing || !S.reference;
+    $('g_ok').disabled = $('g_dry').disabled = !!S.grasp_running;
+    // 恢复按钮: 采集/抓取/恢复进行中禁用(恢复会重启栈, 会打断它们)
+    $('h_recover').disabled = !!(S.capturing || S.grasp_running || S.recovering);
+    // 基准位姿信息 + (腕部相机)当前画面是否满足基准条件
+    let ref = '';
+    if (S.reference) {
+      ref = `基准 TCP: [${S.reference.pos.map(x=>x.toFixed(3)).join(', ')}]`;
+      const c = S.reference.check || {};
+      if (c.board_dist_m) ref += ` · 板距 ${c.board_dist_m.toFixed(2)} m`;
+    }
+    if (EIH() && cam.resolution) {
+      const [W, H] = cam.resolution.split('x').map(Number);
+      let live = '';
+      if (det.center_uv && W && H) {
+        const off = Math.max(Math.abs(det.center_uv[0]-W/2)/(W/2), Math.abs(det.center_uv[1]-H/2)/(H/2));
+        live += ` · 板心偏离画面中心 <span class="${off>0.3?'badv':'okv'}">${(off*100).toFixed(0)}%</span>`;
+      }
+      if (det.board_dist_m) live += ` · 板距 ${det.board_dist_m.toFixed(2)} m`;
+      if (det.n) live = `当前画面: 角点 ${det.n}/${det.total || 24}` + live;
+      if (live) ref += (ref ? '<br>' : '') + live;
+    }
+    $('ref_info').innerHTML = ref;
+    // 已有标定结果(含上次会话保存的)在页面打开时显示一次
+    if (S.calibrated && !RESULT_SHOWN) {
+      RESULT_SHOWN = true;
+      fetch('/api/result').then(r => r.json()).then(r => {
+        if (r.ok && r.summary) { renderResult(r.summary); RESULT = r.summary; }
+      }).catch(() => { RESULT_SHOWN = false; });
+    }
+    const r = await (await fetch('/api/capture_log')).json();
+    $('clog').innerHTML = r.log.map(l=>{
+      if(l.includes('有效')) return `<span class="okv">${l}</span>`;
+      if(l.includes('失败')||l.includes('丢弃')||l.includes('超时')||l.includes('异常'))
+        return `<span class="badv">${l}</span>`;
+      if(l.includes('提示')) return `<span class="warnv">${l}</span>`;
+      return l; }).join('\n') || '（等待操作）';
+    $('clog').scrollTop = $('clog').scrollHeight;
+  } catch(e) { $('st_rb').textContent='服务未响应'; }
+}
+setInterval(poll, 800); poll();
+
+$('btn_ref').onclick = async () => {
+  const r = await api('/api/reference');
+  if (!r.ok) { toast('未记录: ' + (r.msg||''), 8000); return; }
+  const w = r.check && r.check.warn;
+  toast('基准位姿已记录 ✔' + (w ? '   ⚠ ' + w : ''), w ? 10000 : 3500);
+};
+$('btn_goref').onclick = async () => {
+  if (!S.reference) { toast('尚未记录基准位姿'); return; }
+  if (!confirm('机械臂将运动回基准位姿(速度 15%)。\n请确认现场安全、手边有急停。继续?')) return;
+  toast('回基准中…');
+  const r = await api('/api/goto_reference');
+  toast(r.ok ? '已回基准位姿 ✔' : ('失败: ' + (r.msg||'')));
+};
+$('btn_home').onclick = async () => {
+  if (!confirm('机械臂将回到 Home 位姿(固定关节角: 抬起、向前、远离桌面)。\n请确认现场安全、手边有急停。继续?')) return;
+  toast('回 Home 中…');
+  const r = await api('/api/home');
+  toast(r.ok ? '已回 Home ✔' : ('失败: ' + (r.msg||'')));
+};
+$('btn_cap').onclick = async () => {
+  if (!confirm(TEXT[S.mount].confirm())) return;
+  const r = await api('/api/capture/start');
+  toast(r.msg || (r.ok?'已开始':'失败'));
+};
+$('btn_capstop').onclick = async () => toast((await api('/api/capture/stop')).msg);
+$('btn_solve').onclick = async () => {
+  toast('求解中…(几秒)');
+  const r = await api('/api/solve');
+  if (!r.ok) { toast('求解失败: '+(r.msg||''), 8000); return; }
+  renderResult(r.summary);
+  toast('求解完成 ✔ 已保存 ' + (S.result_path || 'result/calibration.json'), 5000);
+};
+$('btn_snap').onclick = async () => toast((await api('/api/snapshot')).ok?'已截图':'失败');
+
+// 夹爪遥控
+async function gripper(cmd, extra) {
+  const r = await api('/api/gripper', {cmd, ...(extra||{})});
+  toast(r.ok ? `夹爪 ${cmd} 完成 ✔` : `夹爪失败: ${(r.msg||'')}`);
+  return r;
+}
+$('g_open').onclick = () => gripper('open');
+$('g_grasp').onclick = () => gripper('grasp');
+$('g_home').onclick = () => gripper('homing');
+
+document.querySelectorAll('.jog button').forEach(b => b.onclick = async () => {
+  if (!$('jog_en').checked) { toast('请先勾选"启用手动运动"'); return; }
+  const r = await api('/api/jog', JSON.parse(b.dataset.jog));
+  if (!r.ok) toast('jog 失败: '+(r.msg||''));
+});
+
+// 点画面 -> 验证(基座坐标) 或 分割(抓取模式)
+let MODE = 'verify';
+// 流是半分辨率预览; 点击坐标放大回全分辨率(分割/求解用全分辨率帧)
+function streamScale(){ return (S.camera && S.camera.stream_scale) || 1; }
+function pixelOf(e){
+  const rect = e.target.getBoundingClientRect();
+  const k = streamScale();
+  return [(e.clientX-rect.left)/rect.width * e.target.naturalWidth * k,
+          (e.clientY-rect.top)/rect.height * e.target.naturalHeight * k];
+}
+function setMode(m){
+  MODE = m;
+  $('badge_mode').textContent = '模式: ' + (m === 'grasp' ? '抓取' : '验证');
+  $('detect_hint').textContent = m === 'grasp' ? '点击物体开始分割' : (S.detection ? S.detection.n + ' 角点' : '检测中');
+  if (m === 'verify') $('grasp_card').style.display = 'none';
+}
+document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = e => setMode(e.target.value));
+
+let SEG = null;   // 当前分割结果(待确认)
+let RESULT_SHOWN = false, RESULT = null;   // 当前标定结果摘要(用于精度提示)
+$('live').onclick = async e => {
+  if (MODE === 'grasp') { await segmentAt(e); return; }
+  if (!S.calibrated) { toast('先完成标定再点击验证'); return; }
+  const [u, v] = pixelOf(e);
+  const r = await api('/api/verify', {u, v});
+  if (!r.ok) { $('vclick').textContent = r.msg; toast(r.msg, 6000); return; }
+  const fmt = a => a.map(x=>x.toFixed(3)).join(', ');
+  $('vclick').textContent = `基座 [${fmt(r.base_m)}] m` + (r.tcp_m ? `   TCP [${fmt(r.tcp_m)}] m` : '');
+  const div = $('points');
+  const p = document.createElement('div');
+  p.innerHTML = `像素(${u.toFixed(0)},${v.toFixed(0)}) → 相机[${fmt(r.cam_m)}]`
+    + (r.tcp_m ? ` → TCP[${fmt(r.tcp_m)}]` : '')
+    + ` → <b style="color:var(--accent)">基座[${fmt(r.base_m)}] m</b>`;
+  div.prepend(p);
+  while (div.children.length > 6) div.lastChild.remove();
+};
+
+// ---- 分割与抓取 ----
+async function segmentAt(e){
+  if (!S.calibrated) { toast('先完成手眼标定'); return; }
+  if (S.grasp_running) { toast('抓取进行中, 等它结束'); return; }
+  const [u, v] = pixelOf(e);
+  toast('分割中…(模型预热中则需等最多 1 分钟)');
+  const r = await api('/api/segment', {u: Math.round(u), v: Math.round(v)});
+  if (!r.ok) { toast('分割失败: ' + (r.msg||'')); return; }
+  SEG = r;
+  const p = r.params;
+  $('g_img').src = 'data:image/jpeg;base64,' + r.overlay;
+  $('g_size').textContent = `${(p.size_major*1000).toFixed(0)} × ${(p.size_minor*1000).toFixed(0)} × ${(p.height*1000).toFixed(0)} mm`;
+  $('g_center').textContent = p.center.map(x=>x.toFixed(3)).join(', ') + ' m';
+  $('g_grip').textContent = `预张爪 ${(p.open_width*1000).toFixed(0)} mm · 闭合至 ${(p.grasp_width*1000).toFixed(0)} mm · 顶面下 ${((p.top_z-p.grasp_z)*1000).toFixed(0)} mm`;
+  $('g_yaw').textContent = `${p.yaw.toFixed(0)}°` + (p.is_round ? ' (近圆形, 朝向不敏感)' : '');
+  // 精度提示: 标定不确定度 vs 每侧余量(预张爪 - 物体宽)/2。
+  // 不确定度的口径由服务端统一给(眼在手外=板下30cm, 眼在手上=全部测试点最大漂移)
+  const uH = RESULT && RESULT.uncertainty_headline_mm;
+  const slack = ((p.open_width - p.size_minor) / 2 * 1000);
+  const note = $('g_note');
+  if (uH != null) {
+    const risk = uH > slack ? 'warnv' : 'okv';
+    note.innerHTML = `标定不确定度 ±${uH.toFixed(1)} mm · 每侧余量 ${slack.toFixed(0)} mm `
+      + `<span class="${risk}">(${uH > slack ? '余量偏紧, 建议先重标' : '余量充足'})</span>`;
+  } else note.textContent = '';
+  $('g_tag').textContent = new Date().toLocaleTimeString();
+  $('grasp_card').style.display = '';
+  $('grasp_card').scrollIntoView({behavior:'smooth', block:'nearest'});
+  toast('分割完成, 请核对参数后确认');
+}
+$('g_ok').onclick = async () => {
+  if (!SEG) return;
+  if (!confirm('即将执行真实抓取:\n  悬停10cm → 下降(速度10%) → 闭合40N → 抬升\n\n'
+    + (EIH() ? '注意: 这是用腕部相机的分割结果; 该路径与手外相机共用代码, 但尚未在真机上验证过, 请先用「演练」。\n\n' : '')
+    + '确认: ①夹爪已张开、标定板已取下/移开 ②路径无障碍 ③手边有急停。\n\n继续?')) return;
+  const r = await api('/api/grasp', {dry: false});
+  toast(r.ok ? '抓取执行中…' : '失败: ' + (r.msg||''));
+};
+$('g_dry').onclick = async () => {
+  const r = await api('/api/grasp', {dry: true});
+  toast(r.ok ? '演练完成, 看日志' : '失败: ' + (r.msg||''));
+};
+$('g_cancel').onclick = async () => {
+  await api('/api/grasp/cancel');              // 服务端也清掉, 防止误抓旧目标
+  SEG = null; $('grasp_card').style.display = 'none';
+};
+
+// ---- 系统自检 ----
+async function runHealth(){
+  $('h_run').disabled = true;
+  try {
+    const r = await fetch('/api/health');
+    const h = await r.json();
+    if (h.error) { $('h_checks').innerHTML = `<div class="badv">${h.error}</div>`; return; }
+    $('h_time').textContent = h.ts + (h.ok ? ' ✔' : ' 有问题');
+    $('h_time').style.color = h.ok ? 'var(--ok)' : 'var(--bad)';
+    $('h_checks').innerHTML = h.checks.map(c => {
+      const col = c.ok ? 'var(--ok)' : (c.critical ? 'var(--bad)' : 'var(--warn)');
+      return `<div class="kv"><span class="k" style="color:${col}">${c.ok ? '✔' : '✘'} ${c.name}</span>` +
+             `<span class="v" style="white-space:normal;font-size:12px;text-align:right;max-width:62%">${c.detail}</span></div>`;
+    }).join('');
+    $('h_hints').innerHTML = h.hints.length
+      ? h.hints.map(x => `<div class="warnv" style="font-size:12px;line-height:1.5;margin-top:4px">→ ${x}</div>`).join('')
+      : '<div class="okv" style="font-size:12px">无异常提示</div>';
+  } catch(e) { $('h_checks').innerHTML = `<div class="badv">自检请求失败: ${e}</div>`; }
+  finally { $('h_run').disabled = false; }
+}
+// 一键恢复: 重启栈+桥(机械臂不动)。忙时由服务端拒绝。
+$('h_recover').onclick = async () => {
+  if (!confirm('将杀掉 franka 栈和桥的旧进程并重新启动(机械臂保持当前位置, 不动)。\n\n'
+    + '确认: ① 没有采集/抓取在跑 ② 你手边有急停。\n\n继续?')) return;
+  $('h_recover').disabled = true;
+  toast('恢复中… 看下方日志', 8000);
+  const r = await api('/api/recover');
+  toast(r.ok ? '恢复已开始, 约 1 分钟' : ('未执行: ' + (r.msg||'')), 6000);
+  runHealth();
+};
+$('h_run').onclick = runHealth;
+$('h_motion').onclick = async () => {
+  if (!confirm('微动自检会让机械臂在当前位置向上移动 2 厘米(速度 10%)。\n\n'
+    + '确认: 现场无人无障碍、手边有急停。继续?')) return;
+  $('h_motion').disabled = true;
+  toast('微动自检中…');
+  const r = await api('/api/health/motion_test');
+  toast((r.ok ? '✔ ' : '✘ ') + (r.msg || ''));
+  $('h_motion').disabled = false;
+  runHealth();
+};
+setTimeout(runHealth, 2500);   // 页面打开时自动做一次只读自检
+
+function renderResult(s){
+  // 新服务端给通用键 cam_T/cam_T_name(眼在手外 bTc, 眼在手上 gTc); 兼容只有 bTc 的旧摘要
+  const m = s.cam_T || s.bTc;
+  const eih = (s.mount === 'eye_in_hand');
+  const name = s.cam_T_name || 'bTc';
+  const pos = s.cam_T_pos_m || s.bTc_pos_m;
+  const rot = s.cam_T_rot || s.bTc_rot;
+  const rows = [0,1,2,3].map(i=>`<tr>${[0,1,2,3].map(j=>
+      `<td>${m[i][j].toFixed(4)}</td>`).join('')}</tr>`).join('');
+  const res = s.residuals_mm;
+  const u = s.uncertainty || {};
+  const sp = u.spread_max_mm || {};
+  const qColor = {good:'var(--ok)', fair:'var(--warn)', poor:'var(--bad)'}[u.quality] || 'var(--dim)';
+  const qName = {good:'良好', fair:'一般', poor:'差'}[u.quality] || '未知';
+  // 亚毫米的量多给一位: 腕部相机的不确定度常在 0.0x mm
+  const f = (x) => (x == null ? '—' : (Math.abs(x) < 0.1 ? x.toFixed(3) : (Math.abs(x) < 10 ? x.toFixed(2) : x.toFixed(1))));
+  const warns = (s.warnings || []).map(w => `<div class="warnv" style="font-size:12px;margin-top:6px">⚠ ${w}</div>`).join('');
+  const uncText = eih
+    ? `光轴 20/35/50cm ±${f(sp.axis_20cm)}/±${f(sp.axis_35cm)}/±${f(sp.axis_50cm)} · 画幅边缘 ±${f(Math.max(sp.corner_20cm ?? 0, sp.corner_50cm ?? 0))} mm`
+    : `板区 ±${f(sp.at_board)} / 板下30cm ±${f(sp.below_30cm)} / 板下60cm ±${f(sp.below_60cm)} mm`;
+  const extra = eih && s.board_center_base && s.board_center_base.length === 3
+    ? `<div class="kv"><span class="k">标定板中心(基座系)</span>
+         <span class="v">[${s.board_center_base.map(x=>x.toFixed(3)).join(', ')}] m</span></div>` : '';
+  $('result').innerHTML = `
+    <div class="kv"><span class="k">标定质量(留一法)</span>
+      <span class="v" style="color:${qColor};font-weight:600">${qName}</span></div>
+    <div class="kv"><span class="k">定位不确定度</span>
+      <span class="v" style="color:${qColor};white-space:normal;font-size:12px">${uncText}</span></div>
+    <div class="kv"><span class="k">${eih ? '相机在 TCP 系的位置' : '相机在基座系位置'}</span>
+      <span class="v" style="color:var(--accent)">[${pos.join(', ')}] m</span></div>
+    ${extra}
+    <div class="kv"><span class="k">旋转</span>
+      <span class="v">${rot.angle_deg}° @ [${rot.axis.join(', ')}]</span></div>
+    <div class="kv"><span class="k">板区自洽残差 mean/max</span>
+      <span class="v">${res.mean.toFixed(2)} / ${res.max.toFixed(2)} mm</span></div>
+    <div class="kv"><span class="k">角点噪声底 / 拟合比</span>
+      <span class="v">${s.intrinsics.noise_floor_px?.toFixed(2)} px / ${s.intrinsics.fit_ratio?.toFixed(2)}</span></div>
+    <div class="kv"><span class="k">样本</span>
+      <span class="v">${s.samples_used}/${s.samples_total} (剔除 ${JSON.stringify(res.dropped_indices)})</span></div>
+    <div class="kv"><span class="k">内参</span>
+      <span class="v">${s.intrinsics.source} · repr ${s.intrinsics.repr_px.toFixed(2)} px</span></div>
+    ${warns}
+    <div style="margin-top:10px"><b style="font-size:12px;color:var(--dim)">${name} =</b>
+      <table class="m">${rows}</table></div>
+    <div class="hint">${u.quality==='poor'
+        ? (eih
+          ? '不确定度差: 有效位姿太少或板太小太远。看采集日志里丢了多少位姿 —— 板固定牢、放平, 相机离板 0.40~0.55 m、板中心对正画面中心后重采。'
+          : '不确定度差: 位姿多样性不足或板在画面里太小。建议相机挪近到 ~0.45m、用新位姿集重新采集。')
+        : '不确定度 = 换一批样本时该处定位最多差多少, 是抓取精度的真实量级(残差只反映板区自洽)。'}
+      ${eih ? 'X_base = bTg(FK 实时) · gTc · X_cam' + (s.tcp_link ? `  (gTc 相对 ${s.tcp_link})` : '')
+           : 'X_base = bTc · X_cam'}</div>`;
+}
+</script>
+</body>
+</html>

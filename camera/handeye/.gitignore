@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+/data/
+/data_eye_in_hand/
+/models/
+/result/
